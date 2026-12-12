@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solar air collector – live</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/luxon@3.5.0/build/global/luxon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.min.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --surface-2: #f0efec;
+    --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #8a5cd1; --series-6: #d1497f; --cloud: rgba(120,130,150,0.18);
+    --muted-line: rgba(82,81,78,0.22);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --surface-2: #262624;
+      --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500; --series-5: #9b72e0; --series-6: #e0608f; --cloud: rgba(170,180,200,0.16);
+      --muted-line: rgba(195,194,183,0.20);
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--text-secondary); margin: 0 0 20px; }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--series-3); margin-right: 6px; vertical-align: middle; }
+  .live-dot.stale { background: var(--series-4); }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin-bottom: 16px; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); }
+  .seg button { border: 0; background: transparent; color: var(--text-secondary); padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-primary); font-weight: 600; }
+  input[type=date] { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+  .check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text-primary); padding-bottom: 7px; }
+  .section-label { font-size: 12px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .tile .label { font-size: 12px; color: var(--text-secondary); }
+  .tile .value { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .note { font-size: 12px; color: var(--text-muted); }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .card .hint { font-size: 12px; color: var(--text-secondary); margin: 2px 0 12px; }
+  .chart-box { position: relative; height: 380px; }
+  .chart-box.short { height: 220px; }
+  .chart-box.mid { height: 280px; }
+  .table-wrap { overflow: auto; max-height: 460px; margin-top: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 600; position: sticky; top: 0; background: var(--surface-1); }
+  .foot { font-size: 12px; color: var(--text-muted); margin-top: 20px; }
+  .err { color: var(--series-2); }
+  .warn { border: 1px solid var(--series-4); background: color-mix(in srgb, var(--series-4) 12%, transparent); border-radius: 10px;
+          padding: 10px 14px; margin: 0 0 18px; font-size: 13px; line-height: 1.5; }
+  .warn b { display: block; font-size: 14px; margin-bottom: 2px; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 10px; align-items: center; }
+  .toggles .grp { font-size: 12px; color: var(--text-secondary); margin-right: 2px; }
+  .toggles .grp + label { margin-left: 0; }
+  .toggles .sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 6px; }
+  .tg { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px 4px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); cursor: pointer; user-select: none; }
+  .tg input { margin: 0; accent-color: var(--text-primary); }
+  .tg .sw { width: 14px; height: 3px; border-radius: 2px; }
+  .tg .sw.area { height: 10px; border-radius: 3px; }
+  .tg .sw.dash { background: none !important; border-top: 2px dashed; height: 0; }
+  .tg:has(input:not(:checked)) { color: var(--text-muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Solar air collector</h1>
+  <p class="sub"><span class="live-dot" id="dot"></span><span id="updated">Loading…</span></p>
+  <div class="warn" id="checkWarn" role="status" hidden></div>
+
+  <p class="section-label">Right now</p>
+  <div class="tiles">
+    <div class="tile"><div class="label">Outlet air</div><div class="value" id="nOut">–</div><div class="note" id="nOutNote">T4, after the collector</div></div>
+    <div class="tile"><div class="label">Inlet air</div><div class="value" id="nIn">–</div><div class="note">T2</div></div>
+    <div class="tile"><div class="label">Temperature rise</div><div class="value" id="nDt">–</div><div class="note">outlet − inlet</div></div>
+    <div class="tile"><div class="label">Heat output</div><div class="value" id="nHeat">–</div><div class="note" id="nFan">fan –</div></div>
+    <div class="tile"><div class="label">Sun on the collector</div><div class="value" id="nSun">–</div><div class="note" id="nCloud">cloud cover –</div></div>
+    <div class="tile"><div class="label">Outdoor air</div><div class="value" id="nOutdoor">–</div><div class="note">Taraclia weather model</div></div>
+  </div>
+
+  <div class="controls">
+    <div class="field">Interval
+      <div class="seg" id="unitSeg">
+        <button data-u="15m">15 min</button><button data-u="1h">Hour</button><button data-u="1d">Day</button>
+      </div>
+    </div>
+    <div class="field">Period
+      <div class="seg" id="quickSeg">
+        <button data-q="1">Today</button><button data-q="7">7 days</button><button data-q="30">30 days</button><button data-q="all">All</button>
+      </div>
+    </div>
+    <label class="field">From <input type="date" id="from"></label>
+    <label class="field">To <input type="date" id="to"></label>
+    <label class="field check"><input type="checkbox" id="showTable"> Show table</label>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="label">Heat delivered in this period</div><div class="value" id="tTotal">–</div><div class="note" id="tTotalNote"></div></div>
+    <div class="tile"><div class="label">Average per day</div><div class="value" id="tAvg">–</div><div class="note">days with data</div></div>
+    <div class="tile"><div class="label">Best 15 minutes</div><div class="value" id="tPeak">–</div><div class="note" id="tPeakNote"></div></div>
+    <div class="tile"><div class="label">Best day</div><div class="value" id="tBest">–</div><div class="note" id="tBestNote"></div></div>
+    <div class="tile"><div class="label">Sun on the collector</div><div class="value" id="tSun">–</div><div class="note" id="tSunNote">per m², tilted plane</div></div>
+    <div class="tile"><div class="label">Collector efficiency</div><div class="value" id="tEff">–</div><div class="note">heat ÷ sun on the tubes</div></div>
+  </div>
+
+  <div class="card">
+    <h2 id="cTitle">Heat delivered</h2>
+    <p class="hint" id="cHint"></p>
+    <div class="chart-box"><canvas id="chart"></canvas></div>
+    <div class="table-wrap" id="tableWrap" hidden></div>
+  </div>
+
+  <div class="card">
+    <h2 id="wTitle">Weather in Taraclia</h2>
+    <p class="hint" id="wHint"></p>
+    <div class="toggles" id="wxToggles">
+      <span class="grp">Show</span>
+      <label class="tg"><input type="checkbox" data-k="tilt"><span class="sw area" style="background:var(--series-4)"></span>Sun on collector</label>
+      <label class="tg"><input type="checkbox" data-k="flat"><span class="sw dash" style="border-color:var(--series-4)"></span>Sun on flat ground</label>
+      <label class="tg"><input type="checkbox" data-k="odr"><span class="sw" style="background:var(--text-secondary)"></span>Outdoor temperature</label>
+      <label class="tg"><input type="checkbox" data-k="cloud"><span class="sw area" style="background:var(--cloud);border:1px solid var(--border)"></span>Cloud cover</label>
+      <span class="sep"></span>
+      <span class="grp">Compare sources (sun on collector)</span>
+      <label class="tg"><input type="checkbox" data-k="cams"><span class="sw" style="background:var(--series-1)"></span>Copernicus CAMS</label>
+      <label class="tg"><input type="checkbox" data-k="sat"><span class="sw" style="background:var(--series-5)"></span>EUMETSAT satellite</label>
+      <label class="tg"><input type="checkbox" data-k="model"><span class="sw" style="background:var(--series-6)"></span>Weather model</label>
+    </div>
+    <div class="chart-box mid"><canvas id="wxChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h2>Air temperatures, °C</h2>
+    <p class="hint">Average for each interval. Gaps mean no data was recorded.</p>
+    <div class="chart-box short"><canvas id="tempChart"></canvas></div>
+  </div>
+
+  <p class="foot" id="foot">Heat = airflow × air density × 1005 J/(kg·K) × (outlet − inlet), counted when the outlet is more than 2 K warmer than the inlet.
+    Airflow is fixed at <span id="flow">85</span> m³/h (3.0 m/s measured across the 100 mm duct). Readings come from the SR258 controller through the Tuya cloud
+    and are refreshed every 15 minutes. Periods when the controller or the recording computer was offline show as gaps and count as zero.
+    Solar radiation on a horizontal surface comes from the best source available for each 15 minutes: <a href="https://atmosphere.copernicus.eu/solar-energy" style="color:inherit">Copernicus CAMS</a> (satellite-derived, final, about 2 days behind),
+    then EUMETSAT Meteosat satellite data via <a href="https://open-meteo.com/en/docs/satellite-radiation-api" style="color:inherit">Open-Meteo</a> (about 2 hours behind), then the Open-Meteo weather model for the latest hours.
+    Outdoor temperature and cloud cover are Open-Meteo model data for Taraclia, not measured on site.
+    Sun on the collector is the radiation on a plane tilted <span id="tilt">43</span>° and facing south; efficiency = heat delivered ÷ (sun on the collector × <span id="area">4.0</span> m² aperture of the 50 evacuated tubes),
+    counted only for 15-minute intervals with at least 10 recorded minutes. Round tubes also catch light from the sides, so the flat-plane estimate is approximate.</p>
+</main>
+
+<script>
+const { DateTime } = luxon;
+const ZONE = 'Europe/Chisinau';
+const SRC = { cams: 'Copernicus CAMS', satellite: 'EUMETSAT satellite', model: 'weather model' };
+const $ = (id) => document.getElementById(id);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmt = (v, d = 1) => (v === null || isNaN(v) ? '–' : v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const PAGE_VERSION = '41392312d9';
+let R = [], D = [], STATUS = null, chart = null, tempChart = null, wxChart = null;
+const state = { unit: '15m', from: null, to: null, quick: '7' };
+const WX_DEFAULT = { tilt: true, flat: true, odr: true, cloud: false, cams: false, sat: false, model: false };
+let WXON = { ...WX_DEFAULT };
+try { Object.assign(WXON, JSON.parse(localStorage.getItem('wxToggles') || '{}')); } catch (e) {}
+document.querySelectorAll('#wxToggles input').forEach((i) => {
+  i.checked = !!WXON[i.dataset.k];
+  i.addEventListener('change', () => { WXON[i.dataset.k] = i.checked; try { localStorage.setItem('wxToggles', JSON.stringify(WXON)); } catch (e) {} render(); });
+});
+
+function parseCSV(text) {
+  const [head, ...lines] = text.trim().split(/\r?\n/);
+  const cols = head.split(',');
+  return lines.map((l) => { const v = l.split(','), o = {}; cols.forEach((c, i) => { o[c] = v[i] === '' || v[i] === undefined ? null : (i === 0 || isNaN(+v[i]) ? v[i] : +v[i]); }); return o; });
+}
+
+async function load() {
+  const bust = '?t=' + Date.now();
+  try {
+    const [r, d, s] = await Promise.all([
+      fetch('data/readings_15min.csv' + bust).then((x) => x.text()),
+      fetch('data/daily.csv' + bust).then((x) => x.text()),
+      fetch('data/status.json' + bust).then((x) => x.json()),
+    ]);
+    R = parseCSV(r).map((o) => ({ ...o, t: DateTime.fromFormat(o.time, 'yyyy-MM-dd HH:mm', { zone: ZONE }) }));
+    D = parseCSV(d);
+    STATUS = s;
+  } catch (e) { $('updated').textContent = 'Could not load data.'; $('updated').className = 'err'; return; }
+  // a newer page was published since this one was opened: load it (data refreshes alone would keep the old page)
+  // (only one try per version: GitHub may still serve the old page for a few minutes after a publish)
+  if (STATUS.page_version && PAGE_VERSION !== '__PAGE_' + 'VERSION__' && STATUS.page_version !== PAGE_VERSION &&
+      sessionStorage.getItem('reloadedFor') !== STATUS.page_version) {
+    sessionStorage.setItem('reloadedFor', STATUS.page_version); location.reload(); return;
+  }
+  renderNow();
+  if (!state.from || state.quick) setQuick(state.quick || '7');
+  render();
+}
+
+function renderNow() {
+  const c = STATUS.current || {};
+  const upd = DateTime.fromISO(STATUS.updated_at).setZone(ZONE);
+  const ageMin = DateTime.now().diff(upd, 'minutes').minutes;
+  $('dot').classList.toggle('stale', ageMin > 40);
+  $('updated').textContent = `Taraclia, Moldova · updated ${upd.toFormat('d LLL HH:mm')} (Chișinău time)` + (ageMin > 40 ? ' · not updated recently' : ' · refreshes every 15 minutes');
+  if (STATUS.last_reading_at) {
+    const lr = DateTime.fromISO(STATUS.last_reading_at).setZone(ZONE);
+    const lrAge = DateTime.now().diff(lr, 'minutes').minutes;
+    if (lrAge > 30) { $('dot').classList.add('stale'); $('updated').textContent += ` · ⚠ no controller data since ${lr.toFormat('d LLL HH:mm')}`; }
+  }
+  $('flow').textContent = STATUS.airflow_m3h;
+  if (STATUS.area_m2) { $('area').textContent = STATUS.area_m2; $('tilt').textContent = STATUS.tilt_deg; }
+  const chk = STATUS.check || {};
+  $('checkWarn').hidden = !chk.readings_mismatch;
+  if (chk.readings_mismatch) {
+    const since = chk.since ? DateTime.fromISO(chk.since).setZone(ZONE) : null;
+    $('checkWarn').innerHTML = '<b>⚠ The readings don’t fit together' + (since ? ' since ' + since.toFormat(since.hasSame(DateTime.now().setZone(ZONE), 'day') ? 'HH:mm' : 'd LLL HH:mm') : '') + '</b>' +
+      'The fan is running and the collector reads much hotter than the inlet, yet the outlet air is not warmer than the inlet. ' +
+      'Either a sensor is wrong (collector T1 or the outlet sensor) or the fan is not moving air through the collector. ' +
+      'Heat is not counted for this time. Worth checking the fan and sensors on site.';
+  }
+  $('nOutNote').textContent = chk.readings_mismatch ? '⚠ doesn’t fit the other readings' : 'T4, after the collector';
+  const out = +c.outlet_c, inn = +c.inlet_c, fan = c.fan === 'on';
+  $('nOut').textContent = isNaN(out) ? '–' : fmt(out) + ' °C';
+  $('nIn').textContent = isNaN(inn) ? '–' : fmt(inn) + ' °C';
+  const dT = out - inn;
+  $('nDt').textContent = isNaN(dT) ? '–' : fmt(dT) + ' K';
+  const w = fan && dT > 2 ? STATUS.airflow_m3h / 3600 * (353 / (out + 273.15)) * 1005 * dT : 0;
+  $('nHeat').textContent = fmt(w, 0) + ' W';
+  $('nFan').textContent = 'fan ' + (c.fan === 'on' ? 'running' : c.fan === 'off' ? 'off' : '–');
+  const gti = c.gti_wm2 === undefined || c.gti_wm2 === null ? c.ghi_wm2 : c.gti_wm2;
+  $('nSun').textContent = gti === undefined || gti === null ? '–' : fmt(+gti, 0) + ' W/m²';
+  $('nCloud').textContent = (c.ghi_wm2 !== undefined && c.ghi_wm2 !== null ? 'flat ground ' + fmt(+c.ghi_wm2, 0) + ' W/m² · ' : '') + 'cloud ' + (c.cloud_pct === undefined || c.cloud_pct === null ? '–' : fmt(+c.cloud_pct, 0) + ' %') + (c.ghi_src ? ' · ' + SRC[c.ghi_src] : '');
+  $('nOutdoor').textContent = c.outdoor_c === undefined || c.outdoor_c === null ? '–' : fmt(+c.outdoor_c) + ' °C';
+}
+
+function setQuick(q) {
+  state.quick = q;
+  const last = R.length ? R[R.length - 1].t : DateTime.now().setZone(ZONE);
+  const first = R.length ? R[0].t : last;
+  state.to = last.toISODate();
+  state.from = q === 'all' ? first.toISODate() : last.minus({ days: +q - 1 }).toISODate();
+  $('from').value = state.from; $('to').value = state.to;
+  if (q === '1') state.unit = '15m';
+  else if (q === 'all' || q === '30') state.unit = state.unit === '15m' ? '1h' : state.unit;
+}
+
+function bucket(rows, unit) {
+  if (unit === '15m') return rows.map((r) => ({ start: r.t, kwh: r.heat_kwh || 0, out: r.outlet_c, inn: r.inlet_c, col: r.collector_c, mins: r.minutes_recorded, mm: r.mismatch_pct || 0,
+    ghi: r.ghi_wm2, sun: r.ghi_wm2 === null ? null : r.ghi_wm2 * 0.25 / 1000, odr: r.outdoor_c, cloud: r.cloud_pct, src: r.ghi_src,
+    gti: r.gti_wm2 ?? null, tsun: r.gti_wm2 === null || r.gti_wm2 === undefined ? null : r.gti_wm2 * 0.25 / 1000, eff: r.efficiency_pct ?? null,
+    srcW: { cams: r.gti_cams ?? null, sat: r.gti_sat ?? null, model: r.gti_model ?? null },
+    srcE: { cams: r.gti_cams == null ? null : r.gti_cams * 0.25 / 1000, sat: r.gti_sat == null ? null : r.gti_sat * 0.25 / 1000, model: r.gti_model == null ? null : r.gti_model * 0.25 / 1000 } }));
+  const key = (t) => (unit === '1h' ? t.startOf('hour') : t.startOf('day'));
+  const m = new Map();
+  rows.forEach((r) => {
+    const k = key(r.t).toMillis();
+    if (!m.has(k)) m.set(k, { start: key(r.t), kwh: 0, outS: 0, outN: 0, inS: 0, inN: 0, colS: 0, colN: 0, mins: 0, sunS: 0, sunN: 0, odS: 0, odN: 0, clS: 0, clN: 0, gS: 0, gN: 0, effH: 0, effS: 0, mmS: 0, mmN: 0, ps: { cams: [0, 0], sat: [0, 0], model: [0, 0] } });
+    const b = m.get(k);
+    b.kwh += r.heat_kwh || 0; b.mins += r.minutes_recorded || 0;
+    if (r.mismatch_pct !== null && r.mismatch_pct !== undefined) { b.mmS += r.mismatch_pct; b.mmN++; }
+    if (r.outlet_c !== null) { b.outS += r.outlet_c; b.outN++; }
+    if (r.inlet_c !== null) { b.inS += r.inlet_c; b.inN++; }
+    if (r.collector_c !== null) { b.colS += r.collector_c; b.colN++; }
+    if (r.ghi_wm2 !== null && r.ghi_wm2 !== undefined) { b.sunS += r.ghi_wm2; b.sunN++; }
+    if (r.outdoor_c !== null && r.outdoor_c !== undefined) { b.odS += r.outdoor_c; b.odN++; }
+    if (r.cloud_pct !== null && r.cloud_pct !== undefined) { b.clS += r.cloud_pct; b.clN++; }
+    if (r.gti_wm2 !== null && r.gti_wm2 !== undefined) { b.gS += r.gti_wm2; b.gN++; }
+    if (r.minutes_recorded >= 10 && r.sun_on_collector_kwh) { b.effH += r.heat_kwh || 0; b.effS += r.sun_on_collector_kwh; }
+    [['cams', r.gti_cams], ['sat', r.gti_sat], ['model', r.gti_model]].forEach(([k, v]) => { if (v !== null && v !== undefined) { b.ps[k][0] += v; b.ps[k][1]++; } });
+  });
+  return [...m.values()].map((b) => ({ start: b.start, kwh: b.kwh, out: b.outN ? b.outS / b.outN : null, inn: b.inN ? b.inS / b.inN : null, col: b.colN ? b.colS / b.colN : null, mins: b.mins,
+    ghi: b.sunN ? b.sunS / b.sunN : null, sun: b.sunN ? b.sunS * 0.25 / 1000 : null, odr: b.odN ? b.odS / b.odN : null, cloud: b.clN ? b.clS / b.clN : null,
+    gti: b.gN ? b.gS / b.gN : null, tsun: b.gN ? b.gS * 0.25 / 1000 : null, eff: b.effS > 0.05 ? b.effH / b.effS * 100 : null, mm: b.mmN ? b.mmS / b.mmN : 0,
+    srcW: Object.fromEntries(Object.entries(b.ps).map(([k, [S, N]]) => [k, N ? S / N : null])),
+    srcE: Object.fromEntries(Object.entries(b.ps).map(([k, [S, N]]) => [k, N && N >= 0.9 * b.gN ? S * 0.25 / 1000 : null])) }));  // skip a source that covers only part of the period
+}
+
+function withGaps(points, unit) {
+  const step = { '15m': 15, '1h': 60, '1d': 1440 }[unit] * 60000 * 1.5;
+  const out = [];
+  points.forEach((p, i) => { if (i && p.x - points[i - 1].x > step) out.push({ x: points[i - 1].x + 1, y: null }); out.push(p); });
+  return out;
+}
+
+function render() {
+  const from = DateTime.fromISO(state.from, { zone: ZONE }).startOf('day');
+  const to = DateTime.fromISO(state.to, { zone: ZONE }).endOf('day');
+  const rows = R.filter((r) => r.t >= from && r.t <= to);
+  document.querySelectorAll('#unitSeg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.u === state.unit));
+  document.querySelectorAll('#quickSeg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.q === state.quick));
+  const B = bucket(rows, state.unit);
+
+  const days = D.filter((d) => d.date >= state.from && d.date <= state.to);
+  const total = rows.reduce((s, r) => s + (r.heat_kwh || 0), 0);
+  $('tTotal').textContent = fmt(total, 1) + ' kWh';
+  const mmH = days.reduce((s, d) => s + (d.mismatch_hours || 0), 0);
+  $('tTotalNote').textContent = `${days.length} day${days.length === 1 ? '' : 's'} with data` +
+    (mmH >= 0.5 ? ` · ⚠ ${fmt(mmH, 1)} h with readings that don’t fit, not counted` : '');
+  $('tAvg').textContent = days.length ? fmt(total / days.length, 1) + ' kWh' : '–';
+  const peak = rows.reduce((a, r) => (r.heat_kwh > (a ? a.heat_kwh : -1) ? r : a), null);
+  $('tPeak').textContent = peak ? fmt(peak.heat_kwh, 2) + ' kWh' : '–';
+  $('tPeakNote').textContent = peak ? peak.t.toFormat('d LLL HH:mm') + ` · ≈ ${fmt(peak.heat_kwh * 4000, 0)} W` : '';
+  const tsunTot = rows.reduce((s, r) => s + (r.gti_wm2 ? r.gti_wm2 * 0.25 / 1000 : 0), 0);
+  const sunTot = rows.reduce((s, r) => s + (r.ghi_wm2 ? r.ghi_wm2 * 0.25 / 1000 : 0), 0);
+  $('tSun').textContent = tsunTot ? fmt(tsunTot, 1) + ' kWh/m²' : '–';
+  $('tSunNote').textContent = sunTot ? `flat ground ${fmt(sunTot, 1)} kWh/m²` : 'per m², tilted plane';
+  let eH = 0, eS = 0;
+  rows.forEach((r) => { if (r.minutes_recorded >= 10 && r.sun_on_collector_kwh) { eH += r.heat_kwh || 0; eS += r.sun_on_collector_kwh; } });
+  $('tEff').textContent = eS > 0.5 ? fmt(eH / eS * 100, 0) + ' %' : '–';
+  const best = days.reduce((a, d) => (d.heat_kwh > (a ? a.heat_kwh : -1) ? d : a), null);
+  $('tBest').textContent = best ? fmt(best.heat_kwh, 1) + ' kWh' : '–';
+  $('tBestNote').textContent = best ? DateTime.fromISO(best.date).toFormat('d LLL yyyy') : '';
+
+  const unitName = { '15m': '15 minutes', '1h': 'hour', '1d': 'day' }[state.unit];
+  $('cTitle').textContent = `Heat delivered per ${unitName}, kWh`;
+  $('cHint').textContent = `${from.toFormat('d LLL')} – ${to.toFormat('d LLL yyyy')} · lines show outlet and inlet air temperature (right axis)`;
+
+  const tUnit = { '15m': 'hour', '1h': 'day', '1d': 'day' }[state.unit];
+  const grid = css('--grid'), axis = css('--axis'), txt = css('--text-secondary');
+  const xScale = { type: 'time', time: { unit: tUnit, tooltipFormat: state.unit === '1d' ? 'd LLL yyyy' : 'd LLL HH:mm' }, adapters: { date: { zone: ZONE } }, grid: { color: grid }, border: { color: axis }, ticks: { color: txt, maxRotation: 0, autoSkip: true } };
+  const barPct = state.unit === '1d' ? 0.7 : 1;
+  if (chart) chart.destroy();
+  chart = new Chart($('chart'), {
+    data: { datasets: [
+      { type: 'bar', label: 'Heat, kWh', data: B.map((b) => ({ x: b.start.toMillis(), y: +b.kwh.toFixed(3) })), backgroundColor: css('--series-1'), yAxisID: 'y', barPercentage: barPct, categoryPercentage: 1, order: 2 },
+      { type: 'line', label: 'Outlet, °C', data: withGaps(B.map((b) => ({ x: b.start.toMillis(), y: b.out === null ? null : +b.out.toFixed(1) })), state.unit), borderColor: css('--series-2'), pointRadius: 0, borderWidth: 1.5, yAxisID: 'y2', spanGaps: false, order: 1 },
+      { type: 'line', label: 'Inlet, °C', data: withGaps(B.map((b) => ({ x: b.start.toMillis(), y: b.inn === null ? null : +b.inn.toFixed(1) })), state.unit), borderColor: css('--series-3'), pointRadius: 0, borderWidth: 1.5, yAxisID: 'y2', spanGaps: false, order: 1 },
+    ] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { labels: { color: txt, boxWidth: 12 } }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y === null ? '–' : c.parsed.y}`,
+        afterBody: (items) => { const it = items.find((i) => i.datasetIndex === 0); const b = it && B[it.dataIndex]; return b && b.eff !== null && !isNaN(b.eff) ? `Efficiency: ${Math.round(b.eff)} %` : ''; } } } },
+      scales: { x: xScale, y: { beginAtZero: true, grid: { color: grid }, border: { color: axis }, ticks: { color: txt }, title: { display: true, text: 'kWh', color: txt } },
+                y2: { position: 'right', grid: { drawOnChartArea: false }, border: { color: axis }, ticks: { color: txt }, title: { display: true, text: '°C', color: txt } } } },
+  });
+
+  if (wxChart) wxChart.destroy();
+  const daily = state.unit === '1d';
+  $('wTitle').textContent = daily ? 'Weather in Taraclia: sunshine per day and outdoor temperature' : 'Weather in Taraclia: sunshine and outdoor temperature';
+  $('wHint').textContent = (daily ? 'Sunshine as kWh/m² per day, ' : 'Sunshine as W/m², ') + '"sun on collector" uses the best source available for each 15 minutes (Copernicus › satellite › model). Tick the boxes to show or hide series; the source lines let you compare the three data sets. Temperature and cloud cover use the right axis.'
+    + (daily ? ' A source is left out for days it covers only partly (Copernicus arrives about 2 days late).' : '');
+  const dsrc = Object.fromEntries(D.map((d) => [d.date, d.solar_src]));
+  const sunData = B.map((b) => ({ x: b.start.toMillis(), y: daily ? (b.tsun === null ? null : +b.tsun.toFixed(2)) : (b.gti === null ? null : Math.round(b.gti)), cloud: b.cloud, src: daily ? dsrc[b.start.toISODate()] : b.src }));
+  const flatData = B.map((b) => ({ x: b.start.toMillis(), y: daily ? (b.sun === null ? null : +b.sun.toFixed(2)) : (b.ghi === null ? null : Math.round(b.ghi)) }));
+  const srcLine = (k, label, color) => ({ type: 'line', label: label + (daily ? ', kWh/m²' : ', W/m²'),
+    data: withGaps(B.map((b) => { const v = daily ? b.srcE[k] : b.srcW[k]; return { x: b.start.toMillis(), y: v === null || v === undefined ? null : (daily ? +v.toFixed(2) : Math.round(v)) }; }), state.unit),
+    borderColor: color, backgroundColor: color, pointRadius: daily ? 3 : 0, borderWidth: 1.6, yAxisID: 'y', spanGaps: false, order: 2 });
+  const ds = [];
+  if (WXON.tilt) ds.push(daily ? { type: 'bar', label: 'Sun on collector, kWh/m²', data: sunData, backgroundColor: css('--series-4'), yAxisID: 'y', barPercentage: 0.7, categoryPercentage: 1, order: 4 }
+            : { type: 'line', label: 'Sun on collector, W/m²', data: withGaps(sunData, state.unit), borderColor: css('--series-4'), backgroundColor: css('--series-4') + '33', fill: 'origin', pointRadius: 0, borderWidth: 1.5, yAxisID: 'y', spanGaps: false, order: 4 });
+  if (WXON.flat) ds.push({ type: 'line', label: daily ? 'Flat ground, kWh/m²' : 'Flat ground, W/m²', data: withGaps(flatData, state.unit), borderColor: css('--series-4'), borderDash: [4, 3], pointRadius: daily ? 3 : 0, borderWidth: 1.2, yAxisID: 'y', spanGaps: false, order: 2 });
+  if (WXON.cams) ds.push(srcLine('cams', 'Copernicus CAMS', css('--series-1')));
+  if (WXON.sat) ds.push(srcLine('sat', 'Satellite', css('--series-5')));
+  if (WXON.model) ds.push(srcLine('model', 'Weather model', css('--series-6')));
+  if (WXON.odr) ds.push({ type: 'line', label: 'Outdoor, °C', data: withGaps(B.map((b) => ({ x: b.start.toMillis(), y: b.odr === null ? null : +b.odr.toFixed(1) })), state.unit), borderColor: css('--text-secondary'), pointRadius: 0, borderWidth: 1.5, yAxisID: 'y2', spanGaps: false, order: 1 });
+  if (WXON.cloud) ds.push({ type: 'line', label: 'Cloud cover, %', data: withGaps(B.map((b) => ({ x: b.start.toMillis(), y: b.cloud === null ? null : Math.round(b.cloud) })), state.unit), borderColor: 'transparent', backgroundColor: css('--cloud'), fill: 'origin', stepped: daily ? false : 'middle', pointRadius: 0, borderWidth: 0, yAxisID: 'y3', spanGaps: false, order: 5 });
+  const anySun = WXON.tilt || WXON.flat || WXON.cams || WXON.sat || WXON.model;
+  $('wxChart').parentElement.hidden = ds.length === 0;
+  wxChart = new Chart($('wxChart'), {
+    data: { datasets: ds },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        label: (c) => `${c.dataset.label}: ${c.parsed.y === null ? '–' : c.parsed.y}`,
+        afterBody: (items) => { if (!items.length) return ''; const x = items[0].parsed.x; const b = B.find((q) => q.start.toMillis() === x); if (!b) return ''; const out = []; if (!WXON.cloud && b.cloud !== null && b.cloud !== undefined) out.push(`Cloud cover: ${Math.round(b.cloud)} %`); const src = daily ? dsrc[b.start.toISODate()] : b.src; if (src) out.push(`Best source used: ${SRC[src] || src}`); return out; } } } },
+      scales: { x: xScale, y: { display: anySun, beginAtZero: true, grid: { color: grid }, border: { color: axis }, ticks: { color: txt }, title: { display: true, text: daily ? 'kWh/m²' : 'W/m²', color: txt } },
+                y2: { display: WXON.odr, position: 'right', grid: { drawOnChartArea: !anySun, color: grid }, border: { color: axis }, ticks: { color: txt }, title: { display: true, text: '°C', color: txt } },
+                y3: { display: WXON.cloud && !WXON.odr, position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, border: { color: axis }, ticks: { color: txt }, title: { display: true, text: 'cloud %', color: txt } } } },
+  });
+
+  if (tempChart) tempChart.destroy();
+  const line = (label, key, color, dash) => ({ type: 'line', label, data: withGaps(B.map((b) => ({ x: b.start.toMillis(), y: b[key] === null ? null : +b[key].toFixed(1) })), state.unit), borderColor: color, borderDash: dash || [], pointRadius: 0, borderWidth: 1.5, spanGaps: false });
+  tempChart = new Chart($('tempChart'), {
+    data: { datasets: [line('Outlet', 'out', css('--series-2')), line('Inlet', 'inn', css('--series-3')), line('Collector (T1, unreliable)', 'col', css('--muted-line'), [4, 3]),
+      ...(B.some((b) => b.mm >= 25) ? [{ type: 'line', label: 'Readings don’t fit', data: withGaps(B.map((b) => ({ x: b.start.toMillis(), y: b.mm >= 25 ? 1 : 0 })), state.unit),
+        borderColor: 'transparent', backgroundColor: 'rgba(201,133,0,0.18)', fill: 'origin', stepped: 'middle', pointRadius: 0, borderWidth: 0, yAxisID: 'ym' }] : [])] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { labels: { color: txt, boxWidth: 12 } },
+        tooltip: { filter: (i) => i.dataset.yAxisID !== 'ym', callbacks: { afterBody: (items) => { const b = items.length && B.find((q) => q.start.toMillis() === items[0].parsed.x); return b && b.mm >= 25 ? '⚠ readings don’t fit (see the note at the top)' : ''; } } } },
+      scales: { x: xScale, y: { grid: { color: grid }, border: { color: axis }, ticks: { color: txt } }, ym: { display: false, min: 0, max: 1 } } },
+  });
+
+  const wrap = $('tableWrap');
+  wrap.hidden = !$('showTable').checked;
+  if (!wrap.hidden) {
+    const tf = state.unit === '1d' ? 'd LLL yyyy' : 'd LLL HH:mm';
+    const tbl = document.createElement('table');
+    tbl.innerHTML = '<thead><tr><th>Time</th><th>Heat, kWh</th><th>Outlet, °C</th><th>Inlet, °C</th><th>Rise, K</th><th>Sun on collector, W/m²</th><th>Efficiency, %</th><th>Outdoor, °C</th><th>Minutes recorded</th></tr></thead>';
+    const tb = document.createElement('tbody');
+    B.slice().reverse().forEach((b) => {
+      const tr = document.createElement('tr');
+      [b.start.toFormat(tf), fmt(b.kwh, 3), fmt(b.out), fmt(b.inn), b.out !== null && b.inn !== null ? fmt(b.out - b.inn) : '–', b.gti === null ? '–' : fmt(b.gti, 0), b.eff === null || isNaN(b.eff) ? '–' : fmt(b.eff, 0), b.odr === null ? '–' : fmt(b.odr), String(b.mins)].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+      tb.appendChild(tr);
+    });
+    tbl.appendChild(tb); wrap.replaceChildren(tbl);
+  }
+}
+
+document.querySelectorAll('#unitSeg button').forEach((b) => b.addEventListener('click', () => { state.unit = b.dataset.u; render(); }));
+document.querySelectorAll('#quickSeg button').forEach((b) => b.addEventListener('click', () => { setQuick(b.dataset.q); render(); }));
+$('from').addEventListener('change', (e) => { state.from = e.target.value; state.quick = null; render(); });
+$('to').addEventListener('change', (e) => { state.to = e.target.value; state.quick = null; render(); });
+$('showTable').addEventListener('change', render);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+load();
+setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>

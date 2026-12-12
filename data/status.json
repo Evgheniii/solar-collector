@@ -1,0 +1,29 @@
+{
+ "updated_at": "2026-12-12T19:00:32+02:00",
+ "last_reading_at": "2026-12-12T17:02:00+02:00",
+ "check": {
+  "readings_mismatch": false,
+  "since": null,
+  "rule": "fan on for 30 min, collector at least 10 K above the inlet, outlet not warmer than the inlet"
+ },
+ "airflow_m3h": 85.0,
+ "tilt_deg": 43.0,
+ "azimuth_deg": 0.0,
+ "area_m2": 4.0,
+ "current": {
+  "collector_c": "20.3",
+  "collector_c_at": "2026-12-12T14:58:28.446256+00:00",
+  "inlet_c": "11.6",
+  "inlet_c_at": "2026-12-12T15:02:29.226383+00:00",
+  "outlet_c": "10.1",
+  "outlet_c_at": "2026-12-12T15:02:29.236561+00:00",
+  "fan": "on",
+  "fan_at": "2026-12-12T06:30:36.045650+00:00",
+  "outdoor_c": 1.4,
+  "ghi_wm2": 0.0,
+  "ghi_src": "model",
+  "gti_wm2": 0.0,
+  "cloud_pct": 100.0
+ },
+ "page_version": "41392312d9"
+}
